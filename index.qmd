@@ -1,0 +1,517 @@
+---
+title: "Do any hyaluronic acid hydrogels match a positive control for cell spreading?"
+subtitle: "Comparing cells by whole-outline shape (CAJAL) and by standard shape metrics"
+format:
+  html:
+    page-layout: full
+    toc: true
+    number-sections: true
+    include-in-header:
+      text: |
+        <style>
+          .figure-caption, figcaption { text-align: center; }
+        </style>
+resources:
+  - "cell_thumbnails/*.png"
+  - "images/*.png"
+  - "gw_demo.html"
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+```{r setup}
+library(dplyr)
+library(readr)
+library(plotly)
+library(htmlwidgets)
+library(ggplot2)
+
+# ---- Edit these to match your files and column names ----------------------
+cells <- read_csv("cells_site.csv", show_col_types = FALSE)
+bench <- read_csv("control_comparison.csv", show_col_types = FALSE)
+
+cells$manual <- factor(cells$manual,levels=c('Spindle-2','Spindle-1','Star','Spherical'))
+
+col_file     <- "pic_file"            # thumbnail file name, e.g. "img01_23.png"
+col_gw_x     <- "Dim1";   col_gw_y   <- "Dim2"
+col_feat_x   <- "UMAP1"; col_feat_y <- "UMAP2"
+col_category <- "manual"
+
+# Columns offered in the colour dropdowns: menu label = column name
+colour_vars <- c("CAJAL category"  = "manual",   # first entry = colouring shown on load
+                 "Condition"       = "condition",
+                 "Day"             = "day")
+
+value_vars <- c("Area"         = "area",
+                "Aspect ratio" = "aspect",
+                "Form factor"  = "form_factor",
+                "Perimeter"    = "perimeter",
+                "Eccentricity" = "eccentricity")
+value_colorscale <- "Viridis"
+
+control <- "4-arm PEG"
+# Display names: functionality as a subscript in the middle (names in your CSVs on the left)
+cond_labels <- c("4-arm PEG" = "Nor<sub>4</sub>PEG",
+                 "NorHA8"    = "Nor<sub>8</sub>HA",
+                 "NorHA18"   = "Nor<sub>18</sub>HA",
+                 "NorHA40"   = "Nor<sub>40</sub>HA")
+measure_labels <- c(area = "Area", form_factor = "Form factor",
+                    aspect_ratio = "Aspect ratio",
+                    all_regionprops = "All standard metrics",
+                    GW = "GW")
+measure_cols <- c("Area" = "#D3D3D3", "Form factor" = "#969DAF",
+                  "Aspect ratio" = "#59688B", "All standard metrics" = "#1D3367",
+                  "GW" = "#960162")
+
+thumb_scale <- 0.2
+
+# ---------------------------------------------------------------------------
+ 
+relabel <- function(x) { x <- as.character(x); i <- x %in% names(cond_labels); x[i] <- cond_labels[x[i]]; x }
+cells$condition     <- relabel(cells$condition)
+bench$test_condition <- relabel(bench$test_condition)
+control <- relabel(control)
+ 
+by_number <- function(x) {          # D3 < D7 < D14, NorHA8 < NorHA18 < NorHA40
+  u <- unique(as.character(x))
+  u[order(suppressWarnings(as.numeric(gsub("\\D", "", u))), u)]
+}
+cond_levels <- c(control, setdiff(by_number(cells$condition), control))
+day_levels  <- by_number(cells$day)
+palette7 <- c('#960162','#ED5315','#249FCA','#1D3367')#c("#232D4B", "#E57200", "#2A78D6", "#1BAF7A", "#EDA100", "#E34948", "#8E5BD0")
+ 
+# Composition plot: one colour and shape per condition, light to dark in condition order.
+# Replace the two end colours with your own (e.g. col_pal[3:4]).
+cond_cols   <- setNames(colorRampPalette(c("white", '#249FCA','#1D3367'))(length(cond_levels) + 1)[-1], cond_levels)
+cond_shapes <- setNames(rep(c(15, 17, 8, 19), length.out = length(cond_levels)), cond_levels)
+
+# Interactive UMAP: one or two panels, colour dropdown, hover shows the cell outline
+# aspect = width / height. If given, the plot fills the page width and its height follows.
+
+umap_widget <- function(df, panels, aspect = 1.7, values = FALSE) {
+  df <- df %>%
+    mutate(.file = .data[[col_file]],
+           .hover = paste0("Condition: ", condition, "<br>Day: ", day,
+                           "<br>CAJAL category: ", .data[[col_category]]))
+  p <- plot_ly()
+  trace_var <- character(0)
+  first_var <- unname(colour_vars)[1]
+  n_pan <- length(panels)
+  for (v in unname(colour_vars)) {
+    lv <- levels(droplevels(factor(df[[v]])))   # factor order as set above; numbers sort numerically
+    # Conditions use cond_cols; everything else a ramp of palette7
+    cols <- if (v == "condition") cond_cols[lv] else
+      setNames(colorRampPalette(palette7)(max(length(lv), 2))[seq_along(lv)], lv)
+    for (l in lv) {
+      sub <- df[df[[v]] == l, ]
+      for (i in seq_along(panels)) {
+        pn <- panels[[i]]
+        p <- add_trace(p, type = "scattergl", mode = "markers",
+                       x = sub[[pn$x]], y = sub[[pn$y]],
+                       xaxis = if (i == 1) "x" else "x2", yaxis = if (i == 1) "y" else "y2",
+                       marker = list(size = 4, color = cols[[l]], opacity = 0.8),
+                       name = l, legendgroup = paste(v, l), showlegend = (i == 1),
+                       visible = (v == first_var),
+                       customdata = sub$.file, text = sub$.hover, hoverinfo = "text")
+        trace_var <- c(trace_var, v)
+      }
+    }
+  }
+  # Continuous colouring by a measurement: one trace per panel, colour bar on the first.
+  # The colour range runs from the 2nd to the 98th percentile so a few outliers don't wash it out.
+  menu <- as.list(colour_vars)
+  vv <- if (values) value_vars[value_vars %in% names(df)] else character(0)
+  for (lbl in names(vv)) {
+    v <- vv[[lbl]]
+    menu[[lbl]] <- paste0("value:", v)
+    vals <- df[[v]]
+    rng <- quantile(vals, c(0.02, 0.98), na.rm = TRUE, names = FALSE)
+    hov <- paste0(df$.hover, "<br>", lbl, ": ", signif(vals, 3))
+    for (i in seq_along(panels)) {
+      pn <- panels[[i]]
+      p <- add_trace(p, type = "scattergl", mode = "markers",
+                     x = df[[pn$x]], y = df[[pn$y]],
+                     xaxis = if (i == 1) "x" else "x2", yaxis = if (i == 1) "y" else "y2",
+                     marker = list(size = 4, color = vals, colorscale = value_colorscale,
+                                   cmin = rng[1], cmax = rng[2], opacity = 0.8,
+                                   showscale = (i == 1),
+                                   colorbar = list(title = list(text = lbl), len = 0.8, thickness = 14)),
+                     name = lbl, showlegend = FALSE, visible = FALSE,
+                     customdata = df$.file, text = hov, hoverinfo = "text")
+      trace_var <- c(trace_var, paste0("value:", v))
+    }
+  }
+  buttons <- lapply(names(menu), function(lbl)
+    list(method = "restyle", label = lbl,
+         args = list("visible", as.list(trace_var == menu[[lbl]]))))
+  off <- list(showticklabels = FALSE, zeroline = FALSE, showgrid = FALSE)
+  doms <- if (n_pan == 1) list(c(0, 1)) else list(c(0, 0.48), c(0.52, 1))
+  # Each panel's title goes underneath it, as its x-axis label
+  xtitle <- function(i) list(text = paste0("<b>", panels[[i]]$title, "</b>"), font = list(size = 15))
+  lay <- list(p, xaxis = c(off, list(domain = doms[[1]], title = xtitle(1))),
+              yaxis = c(off, list(anchor = "x", title = "")),
+              legend = list(itemsizing = "constant"), margin = list(t = 50, b = 50),
+              updatemenus = list(list(type = "dropdown", buttons = buttons, x = 0, y = 1.02,
+                                      xanchor = "left", yanchor = "bottom")))
+  if (n_pan == 2) lay <- c(lay, list(xaxis2 = c(off, list(domain = doms[[2]], title = xtitle(2))),
+                                     yaxis2 = c(off, list(anchor = "x2", title = ""))))
+  p <- do.call(layout, lay)
+  p <- onRender(p, sub("__SCALE__", thumb_scale, fixed = TRUE, x = "
+  function(el) {
+    // One floating outline box per page, placed beside plotly's hover label
+    var box = document.getElementById('thumb-float');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'thumb-float';
+      box.style.cssText = 'position:fixed;display:none;z-index:1000;pointer-events:none;background:#fff;' +
+        'border:1px solid #ccc;border-radius:4px;padding:4px;box-shadow:0 2px 6px rgba(0,0,0,.2);font-size:12px;';
+      box.innerHTML = '<img alt=\"Outline of the hovered cell\" ' +
+        'style=\"display:block;background:#fff;image-rendering:pixelated;\">';
+      document.body.appendChild(box);
+    }
+    var img = box.querySelector('img');
+    var scale = __SCALE__;   // screen pixels per image pixel, the same for every cell
+    function place() {
+      var r = el.querySelector('.hoverlayer .hovertext').getBoundingClientRect();
+      var bw = box.offsetWidth, bh = box.offsetHeight;
+      var x = r.right + 8;
+      if (x + bw > window.innerWidth - 4) x = r.left - bw - 8;
+      var y = Math.min(Math.max(4, (r.top + r.bottom) / 2 - bh / 2), window.innerHeight - bh - 4);
+      box.style.left = Math.max(4, x) + 'px';
+      box.style.top = y + 'px';
+    }
+    el.on('plotly_hover', function(d) {
+      var pt = d.points[0];
+      if (!pt.customdata) return;
+      img.onload = function() {
+        img.style.width = (img.naturalWidth * scale) + 'px';
+        img.style.height = (img.naturalHeight * scale) + 'px';
+        box.style.display = 'block';
+        place();
+      };
+      img.src = 'cell_thumbnails/' + pt.customdata;
+    });
+    el.on('plotly_unhover', function() { box.style.display = 'none'; });
+  }"))
+  onRender(p, sprintf("
+  function(el) {
+    function fit() {
+      var h = Math.round(el.clientWidth / %f);
+      if (Math.abs(el.clientHeight - h) > 1) {
+        el.style.height = h + 'px';
+        Plotly.relayout(el, {height: h});
+      }
+    }
+    fit();
+    window.addEventListener('resize', fit);
+  }", aspect))
+}
+
+
+# ---- Gel-wise metric plot ----
+plot_gelwise_metrics <- function(data,x='',y='',color='',facet_col='',
+                                 summarise1='sample',summarise2='Condition',
+                                 x_label='',y_label='',cmap='Blues',ylims=c(0,NA),
+                                 plot_violin=TRUE,violin_bounds = c(-Inf,Inf)){
+  data <- as.data.frame(data)   # data[, col] must return a vector, not a tibble
+  if(facet_col == ''){
+    agg_df <- data %>% 
+      select(one_of(c(x,y,color,summarise1,summarise2)))
+  }else{
+    agg_df <- data %>% 
+      select(one_of(c(x,y,color,facet_col,summarise1,summarise2)))
+  }
+  
+  
+  if(facet_col == ''){
+    agg_df <- agg_df %>% 
+      group_by((!!sym(summarise1))) %>% 
+      summarise(y=mean((!!sym(y))),x=unique((!!sym(x))),color=unique((!!sym(color))),
+                summarise2=unique((!!sym(summarise2))))
+    
+    agg2_df <- agg_df %>% 
+      group_by(summarise2) %>% 
+      summarise(mean=mean(y),sd=sd(y),x=unique(x),
+                color=unique(color))
+  }else{
+    agg_df <- agg_df %>% 
+      group_by((!!sym(summarise1))) %>% 
+      summarise(y=mean((!!sym(y))),x=unique((!!sym(x))),color=unique((!!sym(color))),
+                facet_col=unique((!!sym(facet_col))),
+                summarise2=unique((!!sym(summarise2))))
+    
+    agg2_df <- agg_df %>% 
+      group_by(summarise2) %>% 
+      summarise(mean=mean(y),sd=sd(y),x=unique(x),
+                color=unique(color),facet_col=unique(facet_col))
+    data$facet_col <- data[,facet_col]
+  }
+  
+  g <- ggplot(data,aes(x=.data[[x]],y=.data[[y]],color=.data[[color]]))
+  
+  if(plot_violin == TRUE){
+    g <- g + geom_violin(aes(fill=.data[[color]]),color=NA,alpha=.2, bounds = violin_bounds)
+  }
+  
+  g <- g +
+    geom_jitter(data=agg_df,aes(x=x,y=y,color=color),width=.3,size=1.25, height = 0)+
+    geom_point(data=agg2_df,aes(x=x,y=mean,color=color),color='black',size=2.2)+
+    geom_errorbar(data=agg2_df,inherit.aes = FALSE, 
+                  aes(x=x, ymin = mean-sd, ymax = mean+sd),
+                  color='black', width = 0.2, show.legend = FALSE)+
+    ylab(y_label)+
+    xlab(x_label)+
+    ylim(ylims)+
+    theme_classic()+
+    theme(strip.background = element_blank(), 
+          axis.text = element_text(color="black"),
+          axis.ticks = element_line(color = "black"))+
+    scale_color_manual(values = colorRampPalette(cmap)(length(unique(data[,color]))))+
+    scale_fill_manual(values = colorRampPalette(cmap)(length(unique(data[,color]))))
+  
+  if(facet_col != ''){
+    g <- g + facet_grid(cols=vars(facet_col))
+  }
+  
+  return(list(gel_wise_stats = agg_df, g = g))
+}
+
+# Static plots can't show HTML <sub>; use Unicode subscript digits instead (Nor₈HA)
+sub_unicode <- function(x) {
+  x <- as.character(x)
+  m <- gregexpr("<sub>[0-9]+</sub>", x)
+  regmatches(x, m) <- lapply(regmatches(x, m), function(s)
+    vapply(s, function(t) intToUtf8(0x2080 + as.integer(strsplit(gsub("</?sub>", "", t), "")[[1]])), ""))
+  enc2utf8(x)
+}
+# y-axis limits per measurement for the gel-wise plots (default starts at 0)
+metric_ylims <- list(aspect_ratio = c(1, NA))
+ 
+bench <- bench %>%
+  mutate(measure = factor(measure_labels[feature_set], levels = measure_labels),
+         day = factor(day, levels = by_number(day)),
+         test_condition = factor(test_condition, levels = by_number(test_condition)))
+```
+
+::: {.callout-note appearance="simple"}
+## Summary
+
+In thiol-norbornene hydrogels, a high number of norbornene groups per polymer chain was [previously found](https://pubmed.ncbi.nlm.nih.gov/40817634/) to limit how much the network can rearrange. Cells spread by pulling on and remodeling the surrounding network, so a network that rearranges less should also restrict spreading. This page asks whether an HA gel with fewer norbornene groups lets cells spread like they do in a highly permissive positive control gel (Nor~4~PEG), and how best to measure that from cell shape. <!-- CHECK: add a citation or link for "previously found", e.g. [Gentry & Caliari, 2025](https://doi.org/...). -->
+
+<!-- CHECK: confirm each line against your numbers before publishing. -->
+
+-   Cells in **Nor~8~HA**, the HA gel with the fewest norbornene groups, could not be told apart from cells in the Nor~4~PEG positive control at day 3, 7 or 14. Nor~18~HA and Nor~40~HA were clearly different.
+-   Comparing whole cell outlines (CAJAL) found this without choosing a shape measure in advance.
+-   Aspect ratio or form factor alone gave the same answer as CAJAL, so a single inexpensive measure is enough to screen for this phenotype. Area alone was weaker after day 3.
+:::
+
+# The gels
+
+**Hyaluronic acid (HA)** is a component of native extracellular matrix and a common base for cell-culture hydrogels. The three test gels (**Nor~8~HA, Nor~18~HA, Nor~40~HA**) are HA with different numbers of norbornene groups per chain. <!-- CHECK: what 8/18/40 refer to, e.g. % of repeat units modified. --> During crosslinking, norbornene groups can react with each other as well as with the thiol crosslinker, adding crosslinks that make the network harder to rearrange. Lowering the number of norbornene groups per polymer chain reduces how densely the network is connected, so these permanent crosslinks have less effect on its ability to rearrange.
+
+Many studies have shown that gels made from 4-arm PEG (**Nor~4~PEG**) are highly permissive to cell spreading, so Nor~4~PEG serves as the **positive control**. In each name, the subscript is the functionality: the number of norbornene groups per polymer molecule. <!-- CHECK: definition of the subscript for the HA gels. -->
+
+# The cells
+
+![Representative cells in each hydrogel (nucleus, cyan; F-actin, magenta).](images/fig4.png){width="60%" fig-align="center"}
+
+Spread cells are elongated with protrusions, while cells that cannot spread stay round. So spreading is assessed here by how closely each cell's shape matches cells in the Nor~4~PEG control.
+
+Nor~4~PEG and Nor~8~HA cells are elongated from day 3. Nor~18~HA and Nor~40~HA cells start round and become star-shaped, with short protrusions, by days 7 to 14. <!-- CHECK against your images. -->
+
+# Comparing whole shapes
+
+Nor~4~PEG cells are elongated, so aspect ratio would be the obvious measure. But cells can match on elongation and still differ in branching, protrusions or size, and choosing the measure from the images builds the expected answer into the analysis. So cells were first compared by their whole outlines with [CAJAL](https://cajal.readthedocs.io/en/latest/index.html), which uses the **Gromov-Wasserstein (GW) distance**. Try it below. Size was not normalized, so a larger cell with a similar shape counts as different.
+
+```{=html}
+<iframe id="gw-demo" src="gw_demo.html" title="Interactive comparison of two cell outlines"
+        style="width:100%;height:900px;border:none;"></iframe>
+<script>
+  window.addEventListener("message", function (e) {
+    if (e.data && e.data.gwDemoHeight) {
+      document.getElementById("gw-demo").style.height = e.data.gwDemoHeight + "px";
+    }
+  });
+</script>
+```
+# Does any HA gel match the Nor~4~PEG control?
+
+Each point is one cell, placed by how similar its outline is to every other cell. Use the menu to change the colours, and hover over a point to see the cell's outline.
+
+```{r cajal-umap}
+umap_widget(cells, list(list(x = col_gw_x, y = col_gw_y, title = "CAJAL shape space")))
+```
+
+Nor~4~PEG and Nor~8~HA cells occupy the same end of the shape space, and Nor~18~HA and Nor~40~HA cells the other. <!-- CHECK: matches what you see when colouring by condition and by day. -->
+
+Proportion of cells in each shape category over time (mean &plusmn; SD across gels):
+
+```{r composition, fig.height=3.6}
+# Share of each shape category in each gel, then mean +/- SD across gels
+comp <- cells %>%
+  count(day, condition, gel, category = .data[[col_category]]) %>%
+  tidyr::complete(tidyr::nesting(day, condition, gel), category, fill = list(n = 0)) %>%
+  group_by(day, condition, gel) %>% mutate(share = n / sum(n)) %>%   # share within each gel on each day
+  group_by(day, condition, category) %>%
+  summarise(mean = mean(share), sd = sd(share), n_gels = n(), .groups = "drop") %>%
+  mutate(sd = ifelse(is.na(sd), 0, sd),
+         day = factor(day, levels = day_levels),
+         condition = factor(condition, levels = cond_levels),
+         .hover = sprintf("%s, %s<br>%s: %.0f%% &plusmn; %.0f%% (%d gels)",
+                          condition, day, category, 100 * mean, 100 * sd, n_gels))
+ 
+g <- ggplot(comp, aes(day, mean, group = condition, colour = condition, fill = condition)) +
+  geom_ribbon(aes(ymin = pmax(0, mean - sd), ymax = pmin(1, mean + sd)), alpha = 0.15, colour = NA) +
+  geom_line(linewidth = 0.8) +
+  geom_point(aes(shape = condition, text = .hover), size = 3) +
+  facet_grid(cols = vars(category)) +
+  scale_y_continuous(labels = scales::percent) +
+  scale_colour_manual(values = cond_cols) +
+  scale_fill_manual(values = cond_cols) +
+  scale_shape_manual(values = cond_shapes) +
+  labs(x = NULL, y = "Proportion of cells", colour = NULL, fill = NULL, shape = NULL) +
+  theme_classic(base_size = 13) +
+  theme(strip.background = element_blank(),
+        axis.text = element_text(colour = "black"),
+        axis.ticks = element_line(colour = "black"))
+pc <- ggplotly(g, tooltip = "text") %>% layout(legend = list(orientation = "h", y = -0.2))
+# One legend entry per condition; its ribbons and lines in every panel toggle with it
+seen <- character(0)
+nz <- function(x) if (is.null(x)) "" else x
+for (i in seq_along(pc$x$data)) {
+  tr <- pc$x$data[[i]]
+  cond <- sub("^\\(([^,]+),.*$", "\\1", nz(tr$name))
+  pc$x$data[[i]]$name <- cond
+  pc$x$data[[i]]$legendgroup <- cond
+  first_marker <- grepl("markers", nz(tr$mode)) && !(cond %in% seen)
+  pc$x$data[[i]]$showlegend <- first_marker
+  if (first_marker) seen <- c(seen, cond)
+}
+pc
+```
+
+Nor~4~PEG and Nor~8~HA have similar mixes of the two spindle categories on every day. Nor~18~HA and Nor~40~HA are almost all spherical at day 3 and mostly star-shaped by day 14. <!-- CHECK, and add a few words on how Spindle-1 and Spindle-2 differ. -->
+
+# Which shape measure is enough?
+
+CAJAL compares every cell with every other cell. Now that the phenotype is known, the practical question is whether one standard measure, which is cheaper and easier to reuse, reaches the same answer.
+
+Before testing them formally, here is how each standard measure differs between
+conditions. Violins show all cells; coloured points are gel means; black points
+and bars are the mean &plusmn; SD across gels.
+ 
+::: {.panel-tabset}
+
+
+```{r gel-metrics, results='asis'}
+metric_log <- c('aspect','area')
+
+metric_dat <- cells %>%
+  mutate(condition = factor(condition, levels = cond_levels),
+         day = factor(day, levels = day_levels),
+         gel_id = paste(condition, day, gel, sep = "_"),     # one key per gel
+         cond_day = paste(condition, day, sep = "_"))        # one key per condition and day
+for (lbl in names(value_vars)[value_vars %in% names(metric_dat)]) {
+  v <- value_vars[[lbl]]
+  out <- plot_gelwise_metrics(metric_dat, x = "condition", y = v, color = "condition",
+                              facet_col = "day", summarise1 = "gel_id", summarise2 = "cond_day",
+                              y_label = lbl, cmap = unname(palette7),
+                              ylims = if (is.null(metric_ylims[[v]])) c(0, NA) else metric_ylims[[v]])
+  cat("\n\n## ", lbl, " {.unnumbered}\n\n", sep = "")
+  g <- out$g + theme(legend.position = "none", axis.text.x = element_text(angle = 30, hjust = 1))
+  if (v %in% metric_log) g <- suppressMessages(g + scale_y_log10())
+  # widgets made inside a loop only appear when wrapped in tagList()
+  print(htmltools::tagList(
+    ggplotly(g, tooltip = c("x", "y"), height = 380) %>% layout(showlegend = FALSE)))
+  cat("\n\n")
+}
+```
+ 
+:::
+ 
+Aspect ratio and form factor separate Nor~18~HA and Nor~40~HA from PEG on every
+day, while Nor~8~HA overlaps PEG. Area differences shrink after day 3.
+
+![How each test condition was compared with the positive control: gels held out, 15 nearest neighbours by one shape measure, majority vote.](images/classification_schematic.png){width="100%"}
+
+Each measure was tested separately: **area**, **form factor**, **aspect ratio**, **all standard metrics** together, and **CAJAL**.
+
+```{r results-by-day, fig.height=4.5}
+g1 <- bench %>%
+  mutate(.hover = sprintf("%s vs %s<br>%s, %s<br>Accuracy %.0f%% (95%% CI %.0f-%.0f%%)",
+                          test_condition, control, measure, day,
+                          100 * accuracy, 100 * ci_low, 100 * ci_high)) %>%
+  mutate(is_cajal = measure == "CAJAL") %>%
+  ggplot(aes(test_condition, accuracy, colour = measure, alpha = is_cajal, text = .hover)) +
+  geom_hline(yintercept = 0.5, linetype = "dashed", colour = "grey55") +
+  geom_pointrange(aes(ymin = ci_low, ymax = ci_high), position = position_dodge(width = 0.6)) +
+  scale_alpha_manual(values = c(`TRUE` = 1, `FALSE` = 1), guide = "none") +
+  facet_wrap(~ day, nrow = 1) +
+  scale_y_continuous(labels = scales::percent) +
+  coord_cartesian(ylim = c(0.3, 1)) +
+  scale_colour_manual(values = measure_cols) +
+  labs(x = NULL, y = paste("Accuracy vs", control), colour = NULL) +
+  theme_minimal(base_size = 13)
+p1 <- ggplotly(g1, tooltip = "text") %>% layout(legend = list(orientation = "h", y = -0.2))
+# legend names come out as "(TRUE,CAJAL)"; keep only the measure name
+for (i in seq_along(p1$x$data)) {
+  for (f in c("name", "legendgroup")) {
+    v <- p1$x$data[[i]][[f]]
+    if (!is.null(v)) p1$x$data[[i]][[f]] <- sub("^\\((TRUE|FALSE),(.*)\\)$", "\\2", v)
+  }
+}
+p1
+```
+
+Nor~8~HA stays near chance on every day, while Nor~18~HA and Nor~40~HA are separated from Nor~4~PEG at about 85 to 95% accuracy. Nor~8~HA's intervals are wide, with few gels per condition, so this shows Nor~8~HA could not be distinguished from Nor~4~PEG rather than proving the two are identical. <!-- CHECK: numbers. -->
+
+Each point below is one test condition on one day. Points on the diagonal mean the standard measure did exactly as well as CAJAL.
+
+```{r results-vs-cajal, fig.height=4}
+cajal_acc <- bench %>% filter(feature_set == "GW") %>%
+  select(day, test_condition, cajal = accuracy)
+g2 <- bench %>% filter(feature_set != "GW") %>%
+  left_join(cajal_acc, by = c("day", "test_condition")) %>%
+  mutate(.hover = sprintf("%s, %s<br>CAJAL %.0f%%, %s %.0f%%",
+                          test_condition, day, 100 * cajal, measure, 100 * accuracy)) %>%
+  ggplot(aes(cajal, accuracy, colour = test_condition, text = .hover)) +
+  geom_abline(linetype = "dashed", colour = "grey60") +
+  geom_point(size = 3) +
+  facet_wrap(~ measure, nrow = 1) +
+  scale_x_continuous(labels = scales::percent, breaks = c(0.5, 0.75, 1)) +
+  scale_y_continuous(labels = scales::percent, breaks = c(0.5, 0.75, 1)) +
+  coord_cartesian(xlim = c(0.4, 1), ylim = c(0.4, 1)) +
+  scale_colour_manual(values = palette7[2:4]) +
+  labs(x = "CAJAL accuracy vs control", y = "Standard metric accuracy", colour = NULL) +
+  theme_minimal(base_size = 13)
+ggplotly(g2, tooltip = "text") %>% layout(legend = list(orientation = "h", y = -0.25))
+```
+
+Form factor, aspect ratio and all standard metrics together fall on the diagonal. Area falls below it for Nor~18~HA and Nor~40~HA. <!-- CHECK -->
+
+## How the two shape spaces compare
+
+CAJAL and the standard metrics side by side, coloured the same way:
+
+```{r umap-pair}
+umap_widget(cells, list(list(x = col_gw_x,   y = col_gw_y,   title = "CAJAL shape space"),
+                        list(x = col_feat_x, y = col_feat_y, title = "Standard shape metrics")),
+            aspect = 2.5, values=TRUE)
+```
+
+Standard metrics separate the same groups, but as separate islands rather than the continuous range of shapes CAJAL shows. <!-- CHECK -->
+
+# Conclusion
+
+Of the three HA gels, only Nor~8~HA, the one with the fewest norbornene groups, produced cells that could not be distinguished from the Nor~4~PEG positive control. This fits the prediction that a network that rearranges more easily lets cells remodel it and spread. CAJAL found this without choosing a shape measure in advance, and aspect ratio or form factor alone reached the same answer, so a single measure is enough to screen new gel formulations for this phenotype. <!-- CHECK -->
+
+# Methods
+
+-   **Imaging and segmentation:** confocal maximum projections segmented with Cellpose, with manual correction.
+-   **CAJAL:** each outline sampled at evenly spaced points; GW distances computed between all pairs of cells.
+-   **Shape categories:** Leiden clustering on a nearest-neighbour graph of GW distances; clusters grouped into categories by inspecting representative cells.
+-   **Standard metrics:** area, perimeter, form factor, aspect ratio, eccentricity, solidity and extent, standardized before use.
+-   **UMAP:** from a 15-nearest-neighbour graph, for display only.
+-   **Classifier:** k-nearest neighbours (k = 15), cross-validated with whole gels held out, so no gel is used for both training and testing. 95% confidence intervals from a bootstrap over gels.
