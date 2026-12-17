@@ -315,9 +315,9 @@ Many studies have shown that gels made from 4-arm PEG (**Nor~4~PEG**) are highly
 
 # The cells
 
-![Representative cells in each hydrogel (nucleus, cyan; F-actin, magenta).](images/fig4.png){width="60%" fig-align="center"}
+![Representative cells in each hydrogel (nucleus, cyan; F-actin, magenta). Human mesenchymal stem cells (hMSCs) were encapsulated in hydrogels across four material conditions and evaluated at three time points, with four replicate gels per condition per time point. Four fields of view (FOVs) were acquired per gel for cell morphology analysis. ](images/fig4.png){width="60%" fig-align="center"}
 
-Spread cells are elongated with protrusions, while cells that cannot spread stay round. So spreading is assessed here by how closely each cell's shape matches cells in the Nor~4~PEG control.
+Spread human mesenchymal stromal cells are elongated with protrusions, while cells that cannot spread stay round. So spreading is assessed here by how closely each cell's shape matches cells in the Nor~4~PEG control.
 
 Nor~4~PEG and Nor~8~HA cells are elongated from day 3. Nor~18~HA and Nor~40~HA cells start round and become star-shaped, with short protrusions, by days 7 to 14. <!-- CHECK against your images. -->
 
@@ -505,7 +505,9 @@ Standard metrics separate the same groups, but as separate islands rather than t
 
 # Conclusion
 
-Of the three HA gels, only Nor~8~HA, the one with the fewest norbornene groups, produced cells that could not be distinguished from the Nor~4~PEG positive control. This fits the prediction that a network that rearranges more easily lets cells remodel it and spread. CAJAL found this without choosing a shape measure in advance, and aspect ratio or form factor alone reached the same answer, so a single measure is enough to screen new gel formulations for this phenotype. <!-- CHECK -->
+Of the three HA gels, only Nor~8~HA, the one with the fewest norbornene groups, produced cells that could not be distinguished from the Nor~4~PEG positive control. This fits the prediction that a network that rearranges more easily lets cells remodel it and spread. CAJAL found this without choosing a shape measure in advance, and aspect ratio or form factor alone reached the same answer, so a single measure is enough to screen new gel formulations for this phenotype. 
+
+This approach uses a comprehensive, minimally assumption-driven analysis of cell morphology to identify relevant phenotypic differences and evaluate whether simpler, computationally inexpensive shape descriptors can capture them. Such a framework could inform the development of efficient, high-throughput screening assays for biomaterial optimization.
 
 # Methods
 
