@@ -1,6 +1,7 @@
 ---
-title: "Do any hyaluronic acid hydrogels match a positive control for cell spreading?"
-subtitle: "Comparing cells by whole-outline shape (CAJAL) and by standard shape metrics"
+title: "Quantitative Cell Morphology for Biomaterial Evaluation"
+subtitle: "Comparing geometric shape analysis and conventional morphological descriptors to assess cellular responses to hydrogel network chemistry"
+author: 'James Gentry, PhD'
 format:
   html:
     page-layout: full
@@ -307,13 +308,13 @@ In thiol-norbornene hydrogels, a high number of norbornene groups per polymer ch
 -   Aspect ratio or form factor alone gave the same answer as CAJAL, so a single inexpensive measure is enough to screen for this phenotype. Area alone was weaker after day 3.
 :::
 
-# The gels
+# Hydrogel design
 
 **Hyaluronic acid (HA)** is a component of native extracellular matrix and a common base for cell-culture hydrogels. The three test gels (**Nor~8~HA, Nor~18~HA, Nor~40~HA**) are HA with different numbers of norbornene groups per chain. <!-- CHECK: what 8/18/40 refer to, e.g. % of repeat units modified. --> During crosslinking, norbornene groups can react with each other as well as with the thiol crosslinker, adding crosslinks that make the network harder to rearrange. Lowering the number of norbornene groups per polymer chain reduces how densely the network is connected, so these permanent crosslinks have less effect on its ability to rearrange.
 
 Many studies have shown that gels made from 4-arm PEG (**Nor~4~PEG**) are highly permissive to cell spreading, so Nor~4~PEG serves as the **positive control**. In each name, the subscript is the functionality: the number of norbornene groups per polymer molecule. <!-- CHECK: definition of the subscript for the HA gels. -->
 
-# The cells
+# Cell morphology in 3D hydrogels
 
 ![Representative cells in each hydrogel (nucleus, cyan; F-actin, magenta). Human mesenchymal stem cells (hMSCs) were encapsulated in hydrogels across four material conditions and evaluated at three time points, with four replicate gels per condition per time point. Four fields of view (FOVs) were acquired per gel for cell morphology analysis. ](images/fig4.png){width="60%" fig-align="center"}
 
@@ -321,7 +322,7 @@ Spread human mesenchymal stromal cells are elongated with protrusions, while cel
 
 Nor~4~PEG and Nor~8~HA cells are elongated from day 3. Nor~18~HA and Nor~40~HA cells start round and become star-shaped, with short protrusions, by days 7 to 14. <!-- CHECK against your images. -->
 
-# Comparing whole shapes
+# Whole-cell shape comparison by Gromov-Wasserstein (GW) distance
 
 Nor~4~PEG cells are elongated, so aspect ratio would be the obvious measure. But cells can match on elongation and still differ in branching, protrusions or size, and choosing the measure from the images builds the expected answer into the analysis. So cells were first compared by their whole outlines with [CAJAL](https://cajal.readthedocs.io/en/latest/index.html), which uses the **Gromov-Wasserstein (GW) distance**. Try it below. Size was not normalized, so a larger cell with a similar shape counts as different.
 
@@ -336,7 +337,7 @@ Nor~4~PEG cells are elongated, so aspect ratio would be the obvious measure. But
   });
 </script>
 ```
-# Does any HA gel match the Nor~4~PEG control?
+# Morphological similarity of HA hydrogels to the Nor₄PEG control
 
 Each point is one cell, placed by how similar its outline is to every other cell. Use the menu to change the colours, and hover over a point to see the cell's outline.
 
@@ -394,7 +395,7 @@ pc
 
 Nor~4~PEG and Nor~8~HA have similar mixes of the two spindle categories on every day. Nor~18~HA and Nor~40~HA are almost all spherical at day 3 and mostly star-shaped by day 14. <!-- CHECK, and add a few words on how Spindle-1 and Spindle-2 differ. -->
 
-# Which shape measure is enough?
+# Benchmarking standard shape metrics against CAJAL
 
 CAJAL compares every cell with every other cell. Now that the phenotype is known, the practical question is whether one standard measure, which is cheaper and easier to reuse, reaches the same answer.
 
@@ -491,7 +492,7 @@ ggplotly(g2, tooltip = "text") %>% layout(legend = list(orientation = "h", y = -
 
 Form factor, aspect ratio and all standard metrics together fall on the diagonal. Area falls below it for Nor~18~HA and Nor~40~HA. <!-- CHECK -->
 
-## How the two shape spaces compare
+## Comparison of CAJAL and standard-metric shape spaces
 
 CAJAL and the standard metrics side by side, coloured the same way:
 
